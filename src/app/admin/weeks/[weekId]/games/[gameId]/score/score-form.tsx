@@ -14,17 +14,16 @@ export type ScoreFormGame = {
   spread: number;
   favoriteScore: number | null;
   underdogScore: number | null;
-  status: string | null;
   result: GameResult | null; // as stored
-  official: boolean;
 };
 
 const toScore = (value: string) =>
   value.trim() !== "" && Number.isInteger(Number(value)) ? Number(value) : null;
 
 /**
- * Scores, status, who covered and Official. "Who covered" follows the
- * scores until the admin picks it, so it can still be overridden.
+ * The final score and who covered. Saving makes the game final. "Who
+ * covered" follows the scores until the admin picks it, so it can still be
+ * overridden.
  */
 export default function ScoreForm({
   action,
@@ -36,8 +35,6 @@ export default function ScoreForm({
   const [state, formAction, isPending] = useActionState(action, null);
   const [favoriteScore, setFavoriteScore] = useState(game.favoriteScore?.toString() ?? "");
   const [underdogScore, setUnderdogScore] = useState(game.underdogScore?.toString() ?? "");
-  const [status, setStatus] = useState(game.status ?? "");
-  const [official, setOfficial] = useState(game.official);
   const [chosen, setChosen] = useState<GameResult | null>(game.result);
   // A stored result that differs from the score was set by hand: keep it.
   const [overridden, setOverridden] = useState(() => {
@@ -83,6 +80,7 @@ export default function ScoreForm({
               name={name}
               type="number"
               inputMode="numeric"
+              required
               min={0}
               max={999}
               step={1}
@@ -92,24 +90,6 @@ export default function ScoreForm({
             />
           </div>
         ))}
-      </div>
-
-      <div>
-        <label htmlFor="status" className={labelClass}>
-          Status <span className="font-normal text-zinc-500">(optional)</span>
-        </label>
-        <input
-          id="status"
-          name="status"
-          maxLength={200}
-          placeholder="e.g. 3rd Qtr 5:12"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className={inputClass}
-        />
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Shown on the home page while the game is in progress.
-        </p>
       </div>
 
       <fieldset disabled={byScore === null}>
@@ -153,29 +133,13 @@ export default function ScoreForm({
         )}
       </fieldset>
 
-      <label className="flex items-start gap-2.5 cursor-pointer">
-        <input
-          type="checkbox"
-          name="official"
-          checked={official}
-          onChange={(e) => setOfficial(e.target.checked)}
-          className="mt-1 size-4 accent-blue-600"
-        />
-        <span>
-          <span className="block text-sm font-medium text-black dark:text-white">Final</span>
-          <span className="block text-xs text-zinc-500 dark:text-zinc-400">
-            The game is over: it counts in the standings and its picks are scored.
-          </span>
-        </span>
-      </label>
-
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={isPending}
           className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 focus:outline-none focus:ring focus:ring-blue-500 dark:focus:ring-blue-400 disabled:opacity-60"
         >
-          {isPending ? "Saving and updating standings…" : "Save score"}
+          {isPending ? "Saving and updating standings…" : "Save final score"}
         </button>
         {state && !state.ok && (
           <p role="alert" className="text-sm text-red-700 dark:text-red-400">
@@ -184,8 +148,9 @@ export default function ScoreForm({
         )}
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Saving updates the standings for this week and any later weeks, which
-        takes a few seconds.
+        Enter the score once the game is over. Saving marks the game final, so
+        it counts in the standings, and updates this week&apos;s and the season&apos;s
+        standings, which takes a few seconds.
       </p>
     </form>
   );

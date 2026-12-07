@@ -13,8 +13,8 @@
  *
  * Gametime is US Eastern wall-clock time, passed as "YYYY-MM-DDTHH:mm" text
  * and converted in SQL, so no time zone conversion happens on the way.
- * Scores, results and Official are set with setScore, which also rebuilds
- * the standings.
+ * Final scores are set with setScore, which marks the game Official and
+ * rebuilds the standings. Scores are only entered once a game is over.
  */
 import { query } from 'db';
 import type { GameResult } from '@/lib/score-form';
@@ -232,24 +232,25 @@ export async function deleteGame(gameId: number): Promise<DeleteGameResult> {
     : { ok: true, weekId: row.weekId };
 }
 
+/** A final score. */
 export type ScoreInput = {
-  favoriteScore: number | null; // both null to clear the score
-  underdogScore: number | null;
-  status: string | null; // e.g. "3rd Qtr 5:12"
-  result: GameResult | null; // who covered; null with no score
-  official: boolean; // final: counts in the standings
+  favoriteScore: number;
+  underdogScore: number;
+  result: GameResult; // who covered
 };
 
 export type SetScoreResult =
-  | { ok: true; weekId: number; weeksRebuilt: number }
+  | { ok: true; weekId: number }
   | { ok: false; problem: GameProblem };
 
 /**
- * Sets a game's scores, status, result and Official, then (as the old site
+ * Sets a game's final score and result, marking it Official (final: it
+ * counts in the standings) with Status 'Final', then (as the old site
  * did) runs SetGameExtras for the game's difficulty/quality points and
- * SetStandings for its week, plus every later week in the season, since
- * each week's standings include season-to-date totals. All in one
- * transaction. Only for games that have started.
+ * SetStandings for the game's week (that week's standings and the season
+ * standings). Later weeks aren't rebuilt: scores are entered for the
+ * current week, so they have no standings yet. All in one transaction.
+ * Only for games that have started.
  *
  * Result storage matches existing games: a cover sets WinnerID to that
  * team; a push sets Tie = 1 and WinnerID = null.
@@ -261,14 +262,13 @@ export async function setScore(
   const result = await query<{
     problem: GameProblem | null;
     weekId: number | null;
-    weeksRebuilt: number;
   }>(
     `set xact_abort on;
      declare @now datetime = ${NOW_EASTERN};
      ${CURRENT_SEASON}
      begin transaction;
-     declare @weekId int, @weekSort int, @favoriteId int, @underdogId int, @gametime datetime;
-     select @weekId = g.WeekID, @weekSort = w.Sort, @favoriteId = g.FavoriteID,
+     declare @weekId int, @favoriteId int, @underdogId int, @gametime datetime;
+     select @weekId = g.WeekID, @favoriteId = g.FavoriteID,
        @underdogId = g.UnderdogID, @gametime = g.Gametime
      from Game g with (updlock, holdlock)
      join Week w on w.WeekID = g.WeekID
@@ -278,12 +278,11 @@ export async function setScore(
        when @weekId is null then 'not-found'
        when @gametime > @now then 'not-started'
      end;
-     declare @weeksRebuilt int = 0;
      if @problem is null
      begin
        update Game set
          FavoriteScore = @favoriteScore, UnderdogScore = @underdogScore,
-         Status = @status, Official = @official,
+         Status = 'Final', Official = 1,
          WinnerID = case @result when 'favorite' then @favoriteId
                                  when 'underdog' then @underdogId end,
          Tie = iif(@result = 'push', 1, 0)
@@ -291,35 +290,21 @@ export async function setScore(
 
        exec SetGameExtras @gameId;
 
-       -- This week and every later week: each includes season-to-date totals.
-       declare @weeks table (WeekID int, Sort int);
-       insert into @weeks
-       select WeekID, Sort from Week
-       where SeasonID = @seasonId and (Sort > @weekSort or WeekID = @weekId);
-       declare @rebuild int;
-       while exists (select 1 from @weeks)
-       begin
-         select top 1 @rebuild = WeekID from @weeks order by Sort, WeekID;
-         exec SetStandings @rebuild;
-         delete from @weeks where WeekID = @rebuild;
-         set @weeksRebuilt += 1;
-       end
+       exec SetStandings @weekId;
      end
      commit;
-     select @problem problem, @weekId weekId, @weeksRebuilt weeksRebuilt;`,
+     select @problem problem, @weekId weekId;`,
     {
       gameId,
       favoriteScore: score.favoriteScore,
       underdogScore: score.underdogScore,
-      status: score.status,
       result: score.result,
-      official: score.official,
     },
   );
   const row = result.recordset[0];
   return row.problem || !row.weekId
     ? { ok: false, problem: row.problem ?? 'not-found' }
-    : { ok: true, weekId: row.weekId, weeksRebuilt: row.weeksRebuilt };
+    : { ok: true, weekId: row.weekId };
 }
 
 export type DeletePicksResult =

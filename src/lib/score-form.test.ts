@@ -27,39 +27,23 @@ describe("coverResult", () => {
 
 describe("parseScoreForm", () => {
   test("a final score, with the result from the score by default", () => {
-    expect(
-      parseScoreForm(form({ favoriteScore: "31", underdogScore: "27", status: "Final", official: "on" }), 3.5),
-    ).toEqual({
-      score: { favoriteScore: 31, underdogScore: 27, status: "Final", result: "favorite", official: true },
+    expect(parseScoreForm(form({ favoriteScore: "31", underdogScore: "27" }), 3.5)).toEqual({
+      score: { favoriteScore: 31, underdogScore: 27, result: "favorite" },
     });
   });
 
   test("the result can be overridden", () => {
     const parsed = parseScoreForm(form({ favoriteScore: "31", underdogScore: "27", result: "push" }), 3.5);
-    expect(parsed).toMatchObject({ score: { result: "push", official: false } });
+    expect(parsed).toEqual({ score: { favoriteScore: 31, underdogScore: 27, result: "push" } });
   });
 
-  test("an in-progress score", () => {
-    expect(
-      parseScoreForm(form({ favoriteScore: "14", underdogScore: "3", status: " 2nd Qtr 4:10 " }), 7),
-    ).toEqual({
-      score: { favoriteScore: 14, underdogScore: 3, status: "2nd Qtr 4:10", result: "favorite", official: false },
-    });
-  });
-
-  test("both scores blank clears the score", () => {
-    expect(parseScoreForm(form({ favoriteScore: "", underdogScore: "", result: "favorite" }), 3)).toEqual({
-      score: { favoriteScore: null, underdogScore: null, status: null, result: null, official: false },
-    });
-  });
-
-  test("rejects one score, bad scores and a final game without scores", () => {
+  test("needs both scores, as whole numbers", () => {
     expect(parseScoreForm(form({ favoriteScore: "7", underdogScore: "" }), 3)).toEqual({
-      error: "Enter both scores, or neither.",
+      error: "Enter both final scores.",
     });
+    expect(parseScoreForm(form({}), 3)).toEqual({ error: "Enter both final scores." });
     for (const bad of ["-1", "1.5", "abc", "1000"]) {
       expect(parseScoreForm(form({ favoriteScore: bad, underdogScore: "7" }), 3)).toHaveProperty("error");
     }
-    expect(parseScoreForm(form({ official: "on" }), 3)).toEqual({ error: "A final game needs both scores." });
   });
 });

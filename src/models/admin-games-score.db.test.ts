@@ -14,13 +14,11 @@ async function gameRow(gameId: number) {
 const final = (favoriteScore: number, underdogScore: number, result: ScoreInput["result"]): ScoreInput => ({
   favoriteScore,
   underdogScore,
-  status: "Final",
   result,
-  official: true,
 });
 
 describe("setScore", () => {
-  test("a final score: result, points, and standings for the week and later weeks", async () => {
+  test("a final score: result, points, and standings for its week only", async () => {
     const f = await createFixtures();
     // startedA: team 1 (favorite, -3.5) vs team 2, in week open1 (Sort 1).
     await insertPick(f.playerId, f.games.startedA, f.teams[0]); // will be right
@@ -28,8 +26,7 @@ describe("setScore", () => {
 
     const result = await setScore(f.games.startedA, final(31, 27, "favorite"));
 
-    // open1 plus the three later weeks of the fixture season.
-    expect(result).toEqual({ ok: true, weekId: f.weeks.open1, weeksRebuilt: 4 });
+    expect(result).toEqual({ ok: true, weekId: f.weeks.open1 });
     const row = await gameRow(f.games.startedA);
     expect(row).toMatchObject({
       FavoriteScore: 31,
@@ -47,6 +44,19 @@ describe("setScore", () => {
        where WeekID = ${f.weeks.open1} and PlayerId = ${f.playerId} and League = 'O'`,
     );
     expect(standing.recordset[0]).toEqual({ CorrectPicks: 1, TotalGames: 1 });
+
+    // The season standings are updated too.
+    const season = await testRequest().query(
+      `select CorrectPicks, TotalGames from SeasonStanding
+       where SeasonID = ${f.seasonId} and PlayerId = ${f.playerId} and League = 'O'`,
+    );
+    expect(season.recordset[0]).toEqual({ CorrectPicks: 1, TotalGames: 1 });
+
+    // Later weeks aren't rebuilt.
+    const later = await testRequest().query(
+      `select count(*) n from WeekStanding where WeekID in (${f.weeks.open2}, ${f.weeks.official}, ${f.weeks.notLive})`,
+    );
+    expect(later.recordset[0].n).toBe(0);
   });
 
   test("a push stores Tie with no winner", async () => {
@@ -62,36 +72,11 @@ describe("setScore", () => {
     expect((await gameRow(f.games.startedA)).WinnerID).toBe(f.teams[1]);
   });
 
-  test("an in-progress score, then clearing it", async () => {
+  test("an in-progress status is replaced by Final", async () => {
     const f = await createFixtures();
-    await setScore(f.games.startedA, {
-      favoriteScore: 14,
-      underdogScore: 3,
-      status: "2nd Qtr",
-      result: "favorite",
-      official: false,
-    });
-    expect(await gameRow(f.games.startedA)).toMatchObject({
-      FavoriteScore: 14,
-      Status: "2nd Qtr",
-      Official: false,
-    });
-
-    await setScore(f.games.startedA, {
-      favoriteScore: null,
-      underdogScore: null,
-      status: null,
-      result: null,
-      official: false,
-    });
-    expect(await gameRow(f.games.startedA)).toMatchObject({
-      FavoriteScore: null,
-      UnderdogScore: null,
-      Status: null,
-      WinnerID: null,
-      Tie: false,
-      Official: false,
-    });
+    await testRequest().query(`update Game set Status = '2nd Qtr' where GameID = ${f.games.startedA}`);
+    await setScore(f.games.startedA, final(14, 3, "favorite"));
+    expect(await gameRow(f.games.startedA)).toMatchObject({ Status: "Final", Official: true });
   });
 
   test("not before kickoff, and not another season's game", async () => {

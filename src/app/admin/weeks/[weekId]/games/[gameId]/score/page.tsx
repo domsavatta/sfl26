@@ -63,7 +63,6 @@ export default async function ScorePage({
               spread: game.spread,
               favoriteScore: game.favoriteScore,
               underdogScore: game.underdogScore,
-              status: game.status,
               result: game.tie
                 ? "push"
                 : game.winnerId === game.favoriteId
@@ -71,7 +70,6 @@ export default async function ScorePage({
                   : game.winnerId === game.underdogId
                     ? "underdog"
                     : null,
-              official: game.official,
             }}
           />
         ) : (
